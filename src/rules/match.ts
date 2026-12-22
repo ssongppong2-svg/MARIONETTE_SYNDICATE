@@ -42,6 +42,14 @@ export class Match {
 
   start() { this.nextRound(); }
 
+  /** 혼자 두던 대전을 저장했다가 이어 둔다 */
+  dump() { return { seed: this.seed, round: this.round, score: { ...this.score }, first: this.first, state: this.state }; }
+  restore(d: ReturnType<Match['dump']>) {
+    Object.assign(this, { seed: d.seed, round: d.round, score: { ...d.score }, first: d.first, state: d.state });
+    if (this.state.phase === 'over') this.nextRound();
+    else for (const f of FACTIONS) this.resend(f);
+  }
+
   private setClock(seconds: number) { this.deadline = this.opts.timed ? this.now() + seconds * 1000 : null; }
   private get left() { return this.deadline === null ? null : Math.max(0, this.deadline - this.now()); }
 
