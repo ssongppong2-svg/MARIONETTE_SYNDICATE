@@ -1,195 +1,123 @@
-/**
- * 마리오네트 신디케이트 — 화면 진입점.
- * 타이틀 → 로비 → (대기) → 대전. 화면 전환은 서버 메시지가 이끕니다.
- */
-import './fonts';
-import './styles.css';
+import * as T from 'three';
+import './style.css';
+import type { Level } from '../rules/ai.ts';
+import { Sound } from './audio.ts';
+import { Game } from './game.ts';
+import { LocalSession, Net, NetSession, savedGame, type Session } from './session.ts';
+import { onSettings, settings } from './settings.ts';
+import { controlBar } from './stage/fx.ts';
+import { Puppet } from './stage/puppets.ts';
+import { Stage } from './stage/stage.ts';
+import { $ } from './ui/dom.ts';
+import { confirmBox, layer, modal, showCodex, showLobby, showSettings, showTitle, showWaiting, type Modal } from './ui/screens.ts';
 
-import type { ServerMsg } from '../shared/protocol';
-import { NAME_MAX } from '../shared/protocol';
-import { loadManifest } from './assets';
-import { audio } from './audio';
-import { grainDataUrl } from './board/art';
-import { GameScreen } from './game/game';
-import { LocalLink, type Link } from './local';
-import { Net, type NetStatus } from './net';
-import { saveSettings, settings } from './settings';
-import { el, esc, modal, toast } from './ui/dom';
-import { lobbyScreen, titleScreen, waitingScreen } from './ui/screens';
+async function main() {
+  if (!__SOLO__) await import('./fonts.ts');
+  const font = (f: string, t: string) => document.fonts.load(f, t).catch(() => []);
+  await Promise.race([Promise.all([font('800 68px "Nanum Myeongjo"', '외곽전장궁정'), font('700 40px Cinzel', 'MARIONETTE')]), new Promise((r) => setTimeout(r, 2500))]);
 
-/** 서버 없이 AI 대전만 하는 빌드 (claude.ai 페이지 등) */
-const OFFLINE = import.meta.env.VITE_OFFLINE === '1';
-
-type Screen =
-  | { kind: 'title' }
-  | { kind: 'lobby'; setOnline(n: number): void }
-  | { kind: 'waiting'; dispose(): void }
-  | { kind: 'game'; game: GameScreen };
-
-class App {
-  private host: HTMLElement;
-  private screen: Screen = { kind: 'title' };
-  private net: Net;
-  private name = '';
-  private online = 0;
-  private netbar: HTMLElement | null = null;
-  private entered = false;
-  private local: LocalLink | null = null;
-
-  constructor(root: HTMLElement) {
-    document.body.insertAdjacentHTML('afterbegin', '<div class="backdrop"></div>');
-    const grain = el('div', 'grain');
-    grain.style.backgroundImage = `url(${grainDataUrl()})`;
-    document.body.appendChild(grain);
-    document.documentElement.classList.toggle('reduce-motion', settings.reduceMotion);
-    this.host = root;
-    this.net = new Net((m) => this.onMessage(m), (s, r) => this.onNet(s, r));
-    // 브라우저 정책: 첫 입력에서 소리를 깨운다
-    const wake = () => { audio.unlock(); if (this.entered) audio.startMusic(); };
-    window.addEventListener('pointerdown', wake, { passive: true });
-    window.addEventListener('keydown', wake);
+  let stage: Stage;
+  try { stage = new Stage($<HTMLCanvasElement>('#stage')); } catch (e) {
+    console.error(e);
+    $('#loading').innerHTML = '<b>무대를 열 수 없다</b><span>이 브라우저에서 WebGL(3D 그래픽)이 꺼져 있다. 하드웨어 가속을 켜거나 다른 브라우저로 열어 주세요.</span>';
+    return;
   }
+  const sound = new Sound();
+  sound.muted = () => stage.time.skipping;
+  let game: Game | null = null, net: Net | null = null, screen: Modal | null = null, look = '';
+  onSettings(() => {
+    sound.volumes(settings.sfx, settings.music);
+    stage.rig.steady = !settings.shake || settings.reduce;
+    if (look !== settings.quality) { look = settings.quality; stage.quality(settings.quality); }
+    if (game) game.director.level = level();
+    document.documentElement.classList.toggle('reduce', settings.reduce);
+  });
+  const level = () => (settings.reduce && settings.cine === 'full' ? 'short' : settings.cine);
 
-  start() {
-    this.showTitle();
-  }
+  /* ── 타이틀 무대: 실에 매달린 군주와 어둠 속의 궁정 ───────── */
+  let props: T.Object3D[] = [];
+  const cast = () => {
+    stage.clear(); stage.setViewer('blue'); stage.title = true; stage.world.curtain(1); stage.world.light(0.42);
+    const put = (type: ConstructorParameters<typeof Puppet>[1], f: 'blue' | 'red', x: number, y: number, z: number, yaw: number, bar = false) => {
+      const p = new Puppet(`cast-${type}-${f}-${x}`, type, f); p.root.position.set(x, y, z); p.root.rotation.y = yaw; stage.tint(p, 'none');
+      stage.world.scene.add(p.root); props.push(p.root);
+      if (bar) {
+        const b = controlBar(); b.scale.setScalar(1.9); b.position.set(0, p.top + 0.62, 0); p.root.add(b);
+        const mat = new T.MeshBasicMaterial({ color: new T.Color(0xffd98a).multiplyScalar(1.3), transparent: true, opacity: 0.8 });
+        const ends = [[0, 0], [-0.4, 0], [0.4, 0]];
+        p.pose({ head: [-0.28, 0.2, 0.12], armL: [1.15, 0, -0.85], armR: [0.9, 0, 0.7] }); p.doll.position.y = 0.05; p.doll.rotation.z = 0.05;
+        p.anchors().forEach((a, i) => { const e = new T.Vector3(ends[i][0], p.top + 0.62, 0), d = e.clone().sub(a); const s = new T.Mesh(new T.CylinderGeometry(0.005, 0.005, d.length(), 5), mat); s.position.copy(a).addScaledVector(d, 0.5); s.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), d.normalize()); p.root.add(s); });
+      }
+    };
+    put('lord', 'blue', 0.5, 0.2, 0.5, Math.PI - 0.12, true);
+    put('assassin', 'red', 1.75, 0.2, -0.6, Math.PI + 0.55); put('priest', 'blue', -1.5, 0.09, -1.6, Math.PI - 0.5);
+    put('spy', 'red', 3.1, 0.09, -2.0, Math.PI + 0.5); put('paladin', 'blue', -0.35, 0.09, -2.5, Math.PI);
+    stage.fx.spotlight(new T.Vector3(0.5, 0.2, 0.5), 0.13, 0xffd9a0);
+    frameTitle();
+  };
+  const frameTitle = () => {
+    const asp = innerWidth / innerHeight, tall = asp < 0.9, wide = !tall;
+    // 가로 폰처럼 납작한 화면에서는 군주를 오른쪽으로 더 비켜 세워 제목과 겹치지 않게 한다
+    const off = asp > 1.95 ? 0.55 : 0;
+    void stage.rig.to({ pos: new T.Vector3(wide ? -1.1 - off : 0.5, 1.05, wide ? 4.7 : 4.6), look: new T.Vector3(wide ? -0.45 - off : 0.5, wide ? 1.1 : 0.55, 0), fov: tall ? 34 : 36 }, 0);
+  };
+  const strike = () => { for (const p of props) p.removeFromParent(); props = []; stage.title = false; stage.fx.spotlight(null); stage.world.light(0); stage.rig.away = false; stage.rig.reset(); };
+  addEventListener('resize', () => { if (!game) { stage.resize(); if (props.length) frameTitle(); } });
 
-  private clear() {
-    this.local?.dispose();
-    this.local = null;
-    if (this.screen.kind === 'waiting') this.screen.dispose();
-    if (this.screen.kind === 'game') this.screen.game.dispose();
-    this.host.innerHTML = '';
-  }
-
-  private showTitle() {
-    this.clear();
-    this.screen = { kind: 'title' };
-    titleScreen(this.host, (name) => {
-      this.name = name;
-      this.entered = true;
-      audio.startMusic();
-      if (!OFFLINE) this.net.connect(name);
-      this.showLobby();
+  /* ── 화면 흐름 ───────────────────────────────────────── */
+  const swap = (m: Modal | null) => { screen?.close(); screen = m; };
+  const lobby = (note = '') => {
+    game?.destroy(); game = null; net?.close(); net = null;
+    if (!props.length) cast();
+    const saved = savedGame();
+    swap(showLobby({
+      ai: (l: Level) => { const s = new LocalSession(l); play(s); s.start(); },
+      resume: saved ? () => { const s = new LocalSession(saved.level, saved.you); play(s); s.start(saved); } : null,
+      quick: () => connect({ t: 'quick' }, '상대를 찾는 중'), create: () => connect({ t: 'create' }, '방을 만드는 중'), join: (code) => connect({ t: 'join', code }, '방에 들어가는 중'),
+      codex: showCodex, settings: showSettings,
+    }, __SOLO__));
+    if (note) screen!.note!(note);
+  };
+  const play = (s: Session) => {
+    swap(null); strike();
+    game = new Game(stage, sound, s, $('#ui'), {
+      leave: () => lobby(), codex: showCodex, settings: showSettings, blocked: () => layer().childElementCount > 0,
+      quit: (yes) => confirmBox('실을 놓겠는가', '이 매치에서 진다.', '기권한다', yes),
     });
-  }
+    game.director.level = level();
+  };
+  const connect = (ask: object | null, text: string) => {
+    net?.close();
+    const line = (net = new Net(settings.name)); let session: NetSession | null = null, asked = false;
+    if (ask) swap(showWaiting(text, null, () => lobby()));
+    line.onState = (s) => {
+      if (line !== net) return;
+      if (s === 'open') { if (!asked) { asked = true; if (ask) line.send(ask); } else game?.hud.toast('다시 이어졌다.'); }
+      else if (s === 'retry') { if (session) game?.hud.toast('연결이 끊겼다. 다시 잇는 중…'); } else if (session || ask) lobby(session ? '연결이 끊어져 대전을 이어 가지 못했다.' : '서버에 닿지 못했다. AI 대전은 언제나 할 수 있다.');
+    };
+    line.onMsg = (m) => {
+      if (line !== net) return;
+      switch (m.t) {
+        case 'welcome':
+          if (session && !m.resumed) return lobby('자리를 비운 사이 대전이 끝났다.');
+          if (!session && !m.resumed && !ask) { net = null; line.close(); }
+          return;
+        case 'queued': return swap(showWaiting('상대를 기다린다', null, () => lobby()));
+        case 'room': return swap(showWaiting('방을 열었다', m.code, () => lobby()));
+        case 'error': return session ? game?.hud.toast(m.text) : lobby(m.text);
+        case 'matched': if (session) return; asked = true; session = new NetSession(line, m.foe); return play(session);
+        default: session?.onMsg(m);
+      }
+    };
+  };
 
-  private showLobby() {
-    this.clear();
-    const lobby = lobbyScreen(this.host, this.name || '이름 없는 자', this.online, {
-      ai: (level) => this.startAi(level),
-      quick: () => this.net.send({ t: 'quick' }) || this.offline(),
-      createRoom: () => this.net.send({ t: 'create_room' }) || this.offline(),
-      joinRoom: (code) => this.net.send({ t: 'join_room', code }) || this.offline(),
-      rename: () => this.rename(),
-    }, { online: !OFFLINE });
-    this.screen = { kind: 'lobby', setOnline: lobby.setOnline };
-  }
-
-  private startAi(level: Parameters<LobbyArg['ai']>[0]) {
-    this.clear();
-    const link = new LocalLink((m) => this.onLocal(m), this.name || settings.name || '이름 없는 자', level);
-    this.ensureGame(link);
-    this.local = link;
-    link.start();
-  }
-
-  private onLocal(m: ServerMsg) {
-    if (this.screen.kind === 'game') this.screen.game.handle(m);
-  }
-
-  private offline() {
-    toast('서버에 연결하는 중이다. 잠시 뒤 다시 눌러 주세요.', 'err');
-  }
-
-  private rename() {
-    void modal(`
-      <h2>이름 바꾸기</h2>
-      <p class="lead">다음 대전부터 이 이름으로 불린다.</p>
-      <form data-form><input class="field" maxlength="${NAME_MAX}" value="${esc(settings.name)}" autofocus />
-      <div class="row"><button type="button" class="btn" data-close>그만두기</button><button class="btn primary">바꾼다</button></div></form>`, {
-      onMount: (root, close) => {
-        root.querySelector('form')!.addEventListener('submit', (e) => {
-          e.preventDefault();
-          const name = (root.querySelector('input') as HTMLInputElement).value.trim().slice(0, NAME_MAX);
-          saveSettings({ name });
-          this.name = name;
-          close();
-          // 새 이름으로 다시 인사한다 (같은 토큰)
-          if (!OFFLINE) { this.net.connect(name); this.net.reconnect(); }
-          this.showLobby();
-        });
-      },
-    });
-  }
-
-  private ensureGame(link: Link = this.net): GameScreen {
-    if (this.screen.kind === 'game') return this.screen.game;
-    this.clear();
-    const game = new GameScreen(this.host, link, () => this.showLobby());
-    this.screen = { kind: 'game', game };
-    audio.play('match');
-    void game.mount();
-    return game;
-  }
-
-  private onMessage(m: ServerMsg) {
-    switch (m.t) {
-      case 'welcome':
-        this.name = m.name;
-        this.online = m.online;
-        if (m.resumed && this.screen.kind !== 'game') toast('궁정으로 돌아왔다.', 'gold');
-        return;
-      case 'lobby':
-        this.online = m.online;
-        if (this.screen.kind === 'lobby') this.screen.setOnline(m.online);
-        else if (this.screen.kind !== 'title') this.showLobby();
-        if (m.notice) toast(m.notice);
-        return;
-      case 'queued':
-        this.clear();
-        this.screen = { kind: 'waiting', ...waitingScreen(this.host, { queue: m.since }, () => this.net.send({ t: 'cancel' }), () => this.net.now()) };
-        return;
-      case 'room':
-        this.clear();
-        this.screen = { kind: 'waiting', ...waitingScreen(this.host, { code: m.code }, () => this.net.send({ t: 'cancel' }), () => this.net.now()) };
-        return;
-      case 'state':
-      case 'round_over':
-      case 'match_over':
-      case 'opponent':
-      case 'rematch':
-        this.ensureGame().handle(m);
-        return;
-      case 'error':
-        if (this.screen.kind === 'game') this.screen.game.handle(m);
-        else { audio.play('error'); toast(m.message, 'err'); }
-        return;
-      case 'pong':
-        return;
-    }
-  }
-
-  private onNet(s: NetStatus, retryIn: number | null) {
-    this.netbar?.remove();
-    this.netbar = null;
-    if (s === 'open' || !this.entered) return;
-    const bar = el('div', 'netbar');
-    bar.innerHTML = s === 'connecting'
-      ? '서버에 연결하는 중…'
-      : `서버와 연결이 끊겼다${retryIn ? ` — ${Math.ceil(retryIn / 1000)}초 뒤 다시 시도` : ''} <button class="btn small ghost">지금 다시</button>`;
-    bar.querySelector('button')?.addEventListener('click', () => this.net.retryNow());
-    document.body.appendChild(bar);
-    this.netbar = bar;
-  }
+  cast();
+  $('#loading').classList.add('gone'); setTimeout(() => $('#loading').remove(), 900);
+  const wake = () => sound.wake();
+  addEventListener('pointerdown', wake, { capture: true }); addEventListener('keydown', wake, { capture: true });
+  screen = showTitle(() => { sound.play('horn'); lobby(); });
+  // 대전 중에 새로 고쳤다면 그 자리로 돌아간다
+  if (!__SOLO__ && Net.saved()) connect(null, '');
+  if (import.meta.env.DEV && location.hash === '#test') Object.assign(window, { __ms: { stage, sound, lobby, play, LocalSession, get game() { return game; }, modal } });
 }
-
-type LobbyArg = Parameters<typeof lobbyScreen>[3];
-
-async function boot() {
-  if (!OFFLINE) await loadManifest();
-  try { await document.fonts.ready; } catch { /* 무시 */ }
-  new App(document.getElementById('app')!).start();
-}
-
-void boot();
+void main();

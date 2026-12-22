@@ -1,49 +1,16 @@
-/** 플레이어 설정 (이 브라우저에만 저장) */
-import type { AiLevel } from '../shared/ai';
+import type { Quality } from './stage/post.ts';
+import type { CineLevel } from './stage/director.ts';
 
-export interface Settings {
-  name: string;
-  aiLevel: AiLevel;
-  sfx: number;
-  music: number;
-  shake: boolean;
-  reduceMotion: boolean;
-  coords: boolean;
-}
+export interface Settings { sfx: number; music: number; shake: boolean; reduce: boolean; cine: CineLevel; quality: Quality; name: string }
+const phone = () => matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
+const base = (): Settings => ({
+  sfx: 0.8, music: 0.45, shake: true, reduce: matchMedia('(prefers-reduced-motion: reduce)').matches, cine: 'full', quality: phone() ? 'medium' : 'high', name: '',
+});
 
-const KEY = 'ms.settings.v1';
-const prefersReduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+export function load<T>(key: string): T | null { try { return JSON.parse(localStorage.getItem(`ms.${key}`) ?? 'null') as T | null; } catch { return null; } }
+export function save(key: string, v: unknown) { try { if (v === null) localStorage.removeItem(`ms.${key}`); else localStorage.setItem(`ms.${key}`, JSON.stringify(v)); } catch { /* 저장할 수 없는 곳에서는 이번에만 쓴다 */ } }
 
-const defaults: Settings = { name: '', aiLevel: 'normal', sfx: 0.8, music: 0.45, shake: true, reduceMotion: prefersReduced, coords: true };
-
-function load(): Settings {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) return { ...defaults, ...JSON.parse(raw) };
-  } catch { /* 저장소를 쓸 수 없는 환경 */ }
-  return { ...defaults };
-}
-
-export const settings: Settings = load();
-const listeners = new Set<(s: Settings) => void>();
-
-export function saveSettings(patch: Partial<Settings>) {
-  Object.assign(settings, patch);
-  try { localStorage.setItem(KEY, JSON.stringify(settings)); } catch { /* 무시 */ }
-  for (const fn of listeners) fn(settings);
-}
-
-export function onSettings(fn: (s: Settings) => void): () => void {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-
-export function storeGet(key: string): string | null {
-  try { return localStorage.getItem(key); } catch { return null; }
-}
-export function storeSet(key: string, value: string | null) {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
-  } catch { /* 무시 */ }
-}
+export const settings: Settings = { ...base(), ...(load<Partial<Settings>>('settings') ?? {}) };
+const watchers = new Set<() => void>();
+export const onSettings = (f: () => void) => { watchers.add(f); f(); };
+export function change(p: Partial<Settings>) { Object.assign(settings, p); save('settings', settings); watchers.forEach((f) => f()); }
