@@ -1,32 +1,36 @@
 {
   "name": "marionette-syndicate",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "중세 궁정 암투 1대1 온라인 심리전 보드게임",
+  "description": "중세 궁정 암투 1대1 심리전 보드게임 — 3D 꼭두각시극",
   "type": "module",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "concurrently -k -n server,client \"tsx watch src/server/main.ts\" \"vite\"",
     "build": "vite build && esbuild src/server/main.ts --bundle --platform=node --format=esm --packages=external --outfile=dist-server/main.js",
+    "build:solo": "vite build --mode solo",
     "start": "node dist-server/main.js",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit",
-    "build:artifact": "vite build --mode artifact && node tools/artifact.mjs"
+    "typecheck": "tsc --noEmit"
   },
-  "license": "UNLICENSED",
   "dependencies": {
-    "@fontsource/cinzel": "^5.2.8",
-    "@fontsource/nanum-myeongjo": "^5.2.8",
-    "pixi.js": "^8.13.2",
-    "ws": "^8.18.3"
+    "@fontsource/cinzel": "^5.3.1",
+    "@fontsource/nanum-myeongjo": "^5.3.1",
+    "three": "^0.188.0",
+    "ws": "^8.23.4"
   },
   "devDependencies": {
-    "@types/node": "^22.18.12",
-    "@types/ws": "^8.18.1",
-    "concurrently": "^9.2.1",
-    "esbuild": "^0.25.11",
-    "tsx": "^4.20.6",
-    "typescript": "^5.9.3",
-    "vite": "^7.1.12",
-    "vitest": "^3.2.4"
+    "@types/node": "^22.20.8",
+    "@types/three": "^0.188.0",
+    "@types/ws": "^8.18.2",
+    "concurrently": "^10.1.0",
+    "esbuild": "^0.28.2",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2"
   }
 }
