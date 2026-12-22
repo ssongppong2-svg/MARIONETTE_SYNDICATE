@@ -66,6 +66,12 @@ export class Game {
     stage.title = false;
   }
   private get busy() { return this.working || this.director.playing; }
+  /** 막이 오르는 중. 누르면 바로 열고, 누른 버튼은 열린 뒤에 실행한다. */
+  private opening = false;
+  private again: (() => void) | null = null;
+  private skip(then: (() => void) | null = null) {
+    if (this.opening) { this.again = then; this.stage.time.rush(); } else this.director.skip();
+  }
   private get mine() { return this.view?.phase === 'play' && this.view.current === this.view.you; }
   private piece(id: string | null) { return id ? find(this.view.pieces, id) : undefined; }
 
@@ -77,6 +83,7 @@ export class Game {
     if (this.ended) return;
     this.refresh();
     if (!this.modal) this.session.settled();
+    const again = this.again; this.again = null; again?.();
   }
   private async take(m: Msg): Promise<void> {
     switch (m.t) {
@@ -146,11 +153,12 @@ export class Game {
     });
     this.hud.root.classList.remove('veiled');
     if (this.ended) return;
-    this.sound.play('curtain');
+    this.sound.play('curtain'); this.opening = true;
     const quick = settings.reduce || settings.cine === 'off';
     void this.stage.time.run(quick ? 0.01 : 1.7, (k) => { this.stage.world.curtain(k); this.stage.world.light(0.35 * (1 - k)); }, ease.inOut);
     await this.stage.time.wait(quick ? 0.01 : 0.7);
     await this.stage.rig.back(1.7);
+    this.opening = false; this.stage.time.calm();
   }
   private async finish() {
     const v = this.view;
@@ -265,7 +273,7 @@ export class Game {
     if (k === 'view') { this.stage.rig.reset(); return this.refresh(); }
     if (k === 'tab') { this.tab = x as 'news' | 'notes'; return this.refresh(); }
     if (k === 'drawer') { this.drawer = this.drawer === x ? null : ((x || null) as HudState['drawer']); if (x === 'news') this.unread = 0; return this.refresh(); }
-    if (this.busy) { this.director.skip(); return; }
+    if (this.busy) { this.skip(() => this.act(name)); return; }
     this.sound.play('click');
     const v = this.view;
     switch (k) {
@@ -313,7 +321,7 @@ export class Game {
 
   private tap(x: number, y: number) {
     if (!this.view) return;
-    if (this.busy) { this.director.skip(); return; }
+    if (this.busy) { this.skip(); return; }
     if (this.hud.popOpen) { this.hud.pop(null); }
     const hit = this.stage.pick(x, y), v = this.view;
     const p = this.piece(hit.piece), cell = hit.cell;
@@ -322,13 +330,13 @@ export class Game {
     if (this.mode.k === 'card') return this.tapCard(p, cell);
     const me = this.piece(this.sel);
     if (this.mode.k === 'aim' && me) {
-      const id = this.mode.id as Exclude<Ability, 'royal'>, q = p ?? v.pieces.find((o) => cell && o.r === cell.r && o.c === cell.c);
+      const id = this.mode.id as Exclude<Ability, 'royal'>, q = p;
       if (q && q.id !== me.id) return this.send({ kind: id, piece: me.id, target: q.id });
       this.mode = { k: 'idle' }; return this.refresh();
     }
-    // 고른 기물이 갈 수 있는 칸이면, 앞 기물의 모자에 가려졌더라도 바닥을 먼저 본다
+    // 고른 기물이 갈 수 있는 빈 칸이면 바로 옮긴다
     if (!p && cell && me && this.mine && me.owner === v.you && !me.rooted && movesOf(v.pieces, me).some((c) => c.r === cell.r && c.c === cell.c)) return this.send({ kind: 'move', piece: me.id, to: cell });
-    if (!p) { this.foeSel = null; if (!cell || !me) this.sel = null; else this.sel = null; return this.refresh(); }
+    if (!p) { this.foeSel = null; this.sel = null; return this.refresh(); }
     this.sound.play('pick');
     if (p.owner === v.you) { this.foeSel = null; this.sel = this.sel === p.id ? null : p.id; return this.refresh(); }
     this.foeSel = p.id; this.refresh(); this.menu(p.id);
@@ -355,6 +363,7 @@ export class Game {
       const can = rows.filter((r) => !r.no); rows.splice(0, rows.length, ...can.slice(0, 7));
     }
     const known = q.id === v.me.target && v.me.targetCond !== 'done' ? '<span class="tag t-blood">내 타겟</span>' : '';
+    this.hud.tip(null, null);
     this.hud.pop(`<div class="head">${icon(pieceGlyph(q.type, q.militia))}<div><b>${me ? `${pieceName(me)} → ` : ''}${pieceName(q)}</b> ${known}<small>처형 사거리 ${reachOf(v.pieces, q) || '없음'} (붉은 칸)</small></div></div>
       ${rows.map((r) => `<button role="menuitem" class="row ${r.no ? 'no' : ''}" ${r.no ? 'disabled' : `data-act="${r.act}"`}><b>${r.name}</b><small>${r.no ?? r.cost}</small></button>`).join('') || `<p class="empty">${this.mine ? '지금 이 기물에 닿는 내 기물이 없다.' : '상대의 차례다.'}</p>`}`, at.x, at.y);
   }
@@ -365,7 +374,7 @@ export class Game {
       if (cell && !p && shadowCells(v.pieces, this.piece(m.picked[0])!).some((c) => c.r === cell.r && c.c === cell.c)) return this.send({ kind: 'card', card: m.card, pieces: m.picked, to: cell });
       if (!p) { this.hud.toast('네 칸 안의 빈칸을 고른다.'); return; }
     }
-    const q = p ?? v.pieces.find((o) => cell && o.r === cell.r && o.c === cell.c);
+    const q = p;
     if (!q || !cardTargets(v, m.card).some((o) => o.id === q.id)) { this.hud.toast('고를 수 없는 대상이다.'); this.sound.play('error'); return; }
     this.sound.play('pick');
     if (how === 'enemy3') { m.picked = m.picked.includes(q.id) ? m.picked.filter((x) => x !== q.id) : [...m.picked, q.id]; if (m.picked.length < 3) return this.refresh(); }
@@ -376,7 +385,7 @@ export class Game {
   private tapDeploy(p: View['pieces'][number] | undefined, cell: Cell | null) {
     const v = this.view, me = this.piece(this.sel);
     if (v.me.deployed) return;
-    const q = p ?? v.pieces.find((o) => cell && o.r === cell.r && o.c === cell.c);
+    const q = p;
     if (!me) { this.sel = q?.id ?? null; if (q) this.sound.play('pick'); return this.refresh(); }
     if (q && q.id !== me.id) { const a = { r: me.r, c: me.c }; Object.assign(me, { r: q.r, c: q.c }); Object.assign(q, a); this.stage.slide(me.id, me); this.stage.slide(q.id, q); }
     else if (q) { this.sel = null; return this.refresh(); }
@@ -407,12 +416,14 @@ export class Game {
     }, on);
     const up = (e: PointerEvent) => { const was = down.delete(e.pointerId); if (down.size < 2) pinch = 0; if (was && !down.size) { if (moved < 9 && e.type === 'pointerup') this.tap(e.clientX, e.clientY); else this.refresh(); } };
     c.addEventListener('pointerup', up, on); c.addEventListener('pointercancel', up, on);
+    // 손가락을 뗀 뒤 따라오는 가짜 클릭을 막는다. 두면 방금 열린 메뉴가 같은 터치로 눌린다.
+    c.addEventListener('touchend', (e) => { if (e.cancelable) e.preventDefault(); }, { signal, passive: false });
     c.addEventListener('pointerleave', () => { this.hud.tip(null, null); this.stage.marks.set('hover', []); this.stage.touch(); }, on);
     c.addEventListener('wheel', (e) => { e.preventDefault(); this.stage.rig.scroll(Math.exp(e.deltaY * 0.001), this.stage.ground(e.clientX, e.clientY)); this.refresh(); }, { signal, passive: false });
-    c.addEventListener('contextmenu', (e) => { e.preventDefault(); if (this.busy) this.director.skip(); else this.back(); }, on);
+    c.addEventListener('contextmenu', (e) => { e.preventDefault(); if (this.busy) this.skip(); else this.back(); }, on);
     addEventListener('keydown', (e) => {
       if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement).tagName === 'INPUT' || this.modal || this.ask.blocked() || !this.view) return;
-      if (e.key === 'Escape') { e.preventDefault(); if (this.busy) this.director.skip(); else this.back(); return; }
+      if (e.key === 'Escape') { e.preventDefault(); if (this.busy) this.skip(); else this.back(); return; }
       if (e.code === 'KeyE') { this.act(this.view.phase === 'deploy' ? 'deploy' : 'end'); return; }
       const n = /^Digit([1-6])$/.exec(e.code);
       if (n && this.view.me.hand[+n[1] - 1] && this.view.phase === 'play') this.act(`card:${this.view.me.hand[+n[1] - 1]}`);

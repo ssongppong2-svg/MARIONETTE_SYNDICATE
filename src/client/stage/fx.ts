@@ -149,7 +149,7 @@ export class Fx {
   slash(at: T.Vector3, facing: T.Quaternion, roll: number, color: number, size = 0.75, dur = 0.32) {
     if (this.time.skipping) return;
     const m = new T.Mesh(new T.RingGeometry(0.5, 1, 48, 1, 0, Math.PI * 1.1), new T.ShaderMaterial({
-      transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { k: { value: 0 }, c: { value: new T.Color(color).multiplyScalar(3) } },
+      transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, uniforms: { k: { value: 0 }, c: { value: new T.Color(color).multiplyScalar(1.7) } },
       vertexShader: 'varying vec2 p; void main(){ p = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
       fragmentShader: 'varying vec2 p; uniform float k; uniform vec3 c; void main(){ float a = atan(p.y, p.x) / 3.455; if (a < -.01) a += 1.818; float r = length(p); float body = smoothstep(.5, .97, r) * smoothstep(1., .985, r); float head = smoothstep(k * 1.5 - .55, k * 1.5, a) * step(a, k * 1.5); gl_FragColor = vec4(c, body * head * (1. - k * k)); }',
     }));

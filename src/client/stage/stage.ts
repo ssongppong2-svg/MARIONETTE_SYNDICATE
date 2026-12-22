@@ -53,12 +53,22 @@ export class Stage {
   touch() { this.dirty = true; }
   private loop = (now: number) => {
     requestAnimationFrame(this.loop);
-    const dt = Math.min(0.05, (now - this.last) / 1000 || 0.016);
+    const raw = (now - this.last) / 1000 || 0.016;
     this.last = now;
-    if (!this.manual) this.step(dt);
+    if (this.manual) return;
+    if (this.step(Math.min(0.05, raw))) this.relieve(raw);
   };
+  /** 느린 기기: 화면이 계속 끊기면 해상도를 한 단계씩 낮춘다. 연출의 길이가 늘어지지 않게 한다. */
+  private relief = 1;
+  private slow = 0;
+  private relieve(raw: number) {
+    if (raw > 2) return; // 탭을 다녀온 것은 느린 것이 아니다
+    this.slow = raw > 0.036 ? this.slow + (raw > 0.1 ? 4 : 1) : Math.max(0, this.slow - 2);
+    if (this.slow < 24 || this.relief < 0.5) return;
+    this.slow = 0; this.relief *= 0.8; this.resize();
+  }
   /** 아무 일도 없으면 그리지 않는다. 판이 가만히 있는 동안 배터리를 아낀다. */
-  step(dt: number, draw = true) {
+  step(dt: number, draw = true): boolean {
     const busy = this.time.busy;
     this.time.tick(dt);
     const moving = this.fx.active;
@@ -67,16 +77,19 @@ export class Stage {
     this.marks.tick(performance.now() / 1000);
     this.onFrame?.(dt);
     const cam = this.rig.tick(dt);
-    if (!(busy || moving || cam || this.dirty || this.title || this.marks.blinking)) return;
-    if (!draw) { this.dirty = true; return; }
+    if (!(busy || moving || cam || this.dirty || this.title || this.marks.blinking)) return false;
+    if (!draw) { this.dirty = true; return false; }
     this.dirty = false;
+    // 화면이 작을수록 카메라가 멀어진다. 안개를 거리에 맞춰 폰에서도 판이 어두워지지 않게 한다.
+    this.world.haze(this.rig.camera.position.length());
     if (this.focus) { const p = this.focus.clone().project(this.rig.camera); this.post.u.uFocus.value.set((p.x + 1) / 2, (p.y + 1) / 2); }
     this.post.render();
+    return true;
   }
   resize() {
     const w = this.canvas.clientWidth || innerWidth, h = this.canvas.clientHeight || innerHeight;
     const cap = this.grade === 'high' ? 2 : this.grade === 'medium' ? 1.5 : 1;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cap, Math.sqrt(3.6e6 / (w * h))));
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, cap, Math.sqrt(3.6e6 / (w * h))) * this.relief);
     this.renderer.setSize(w, h, false);
     this.post.resize(w, h);
     const px = h * this.renderer.getPixelRatio() * 1.75;
@@ -85,7 +98,7 @@ export class Stage {
     this.touch();
   }
   quality(q: Quality) {
-    this.grade = q;
+    this.grade = q; this.relief = 1; this.slow = 0;
     this.post.quality(q);
     const size = q === 'high' ? 2048 : q === 'medium' ? 1536 : 1024;
     const sh = this.world.key.shadow;
@@ -207,7 +220,9 @@ export class Stage {
       const d = ray.ray.origin.distanceTo(p);
       if (d < best) { best = d; cell = { r, c }; }
     }
-    const piece = hit ? (hit.object.userData.piece as string) : null;
+    // 몸통 사이의 빈틈을 눌렀으면 그 칸에 선 기물로 본다. 손가락은 바늘이 아니다.
+    const on = cell && [...this.puppets.values()].find((p) => { const q = p.root.position; return Math.floor(q.x + N / 2) === cell!.c && Math.floor(N / 2 - q.z) === cell!.r; });
+    const piece = hit ? (hit.object.userData.piece as string) : on ? on.id : null;
     return { piece, cell };
   }
   /** 칸 위의 화면 좌표. 말풍선을 붙일 때 쓴다. */

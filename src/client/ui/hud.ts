@@ -121,8 +121,14 @@ export class Hud implements Overlay {
   pop(html: string | null, x = 0, y = 0) {
     const t = $('#pop', this.root);
     if (!html) { t.classList.remove('on'); return; }
+    $('#banner', this.root).classList.remove('on');
     paint(t, html); t.classList.add('on');
     const w = t.offsetWidth, h = t.offsetHeight;
+    if (innerWidth < 700) {
+      // 좁은 화면: 누른 기물을 가리지 않게 아래나 위에 띄운다
+      const below = y + 34 + h < innerHeight - 70;
+      t.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x - w / 2))}px`; t.style.top = `${below ? y + 34 : Math.max(56, y - h - 34)}px`; return;
+    }
     t.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, x + 30))}px`; t.style.top = `${Math.max(56, Math.min(innerHeight - h - 8, y - h / 2))}px`;
   }
   get popOpen() { return $('#pop', this.root).classList.contains('on'); }

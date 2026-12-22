@@ -30,7 +30,7 @@ export class Rig {
   resize(w: number, h: number) { this.w = w; this.h = h; this.camera.aspect = w / h; this.fit(); }
   setSafe(s: Safe) { this.safe = s; this.fit(); }
   setViewer(blue: boolean) { this.side = blue ? 0 : Math.PI; this.reset(); }
-  reset() { this.yaw = 0; this.zoom = 1; this.pan.set(0, 0, 0); this.pitch = this.w / this.h < 0.8 ? 1.12 : 0.95; this.fit(); }
+  reset() { this.yaw = 0; this.zoom = 1; this.pan.set(0, 0, 0); this.pitch = this.w / this.h < 0.8 ? 1.12 : 1; this.fit(); }
   get turned() { return this.yaw !== 0 || this.zoom !== 1; }
 
   drag(dx: number, dy: number) {

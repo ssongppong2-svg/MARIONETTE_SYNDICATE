@@ -3,7 +3,7 @@ import { defineConfig, type Plugin } from 'vite';
 /** solo 배포본을 파일 하나로 묶는다. 어디에 올려도 그대로 열린다. */
 const single = (): Plugin => ({
   name: 'single-file', enforce: 'post',
-  transformIndexHtml: (html) => html.replace('<!--head-->', '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Nanum+Myeongjo:wght@400;800&display=swap">'),
+  transformIndexHtml: (html) => html.replace('</title>', `</title>\n<meta name="claude:search" content="마리오네트 신디케이트. 청실과 홍실로 나뉜 1대1 중세 궁정 암살 심리전 보드게임. 숨긴 VIP와 타겟, 처형·매수·심문, 직령 카드, 3D 꼭두각시 연출, 세 단계 AI 대전.">`).replace('<!--head-->', '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Nanum+Myeongjo:wght@400;800&display=swap">'),
   generateBundle(_o, bundle) {
     const html = bundle['index.html'];
     if (html?.type !== 'asset') return;

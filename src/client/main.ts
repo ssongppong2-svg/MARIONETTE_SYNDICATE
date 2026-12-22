@@ -56,8 +56,10 @@ async function main() {
     frameTitle();
   };
   const frameTitle = () => {
-    const tall = innerWidth / innerHeight < 0.9, wide = !tall;
-    void stage.rig.to({ pos: new T.Vector3(wide ? -1.1 : 0.5, 1.05, wide ? 4.7 : 4.6), look: new T.Vector3(wide ? -0.45 : 0.5, wide ? 1.1 : 0.55, 0), fov: tall ? 34 : 36 }, 0);
+    const asp = innerWidth / innerHeight, tall = asp < 0.9, wide = !tall;
+    // 가로 폰처럼 납작한 화면에서는 군주를 오른쪽으로 더 비켜 세워 제목과 겹치지 않게 한다
+    const off = asp > 1.95 ? 0.55 : 0;
+    void stage.rig.to({ pos: new T.Vector3(wide ? -1.1 - off : 0.5, 1.05, wide ? 4.7 : 4.6), look: new T.Vector3(wide ? -0.45 - off : 0.5, wide ? 1.1 : 0.55, 0), fov: tall ? 34 : 36 }, 0);
   };
   const strike = () => { for (const p of props) p.removeFromParent(); props = []; stage.title = false; stage.fx.spotlight(null); stage.world.light(0); stage.rig.away = false; stage.rig.reset(); };
   addEventListener('resize', () => { if (!game) { stage.resize(); if (props.length) frameTitle(); } });
@@ -116,6 +118,6 @@ async function main() {
   screen = showTitle(() => { sound.play('horn'); lobby(); });
   // 대전 중에 새로 고쳤다면 그 자리로 돌아간다
   if (!__SOLO__ && Net.saved()) connect(null, '');
-  if (location.hash === '#test') Object.assign(window, { __ms: { stage, sound, lobby, play, LocalSession, get game() { return game; }, modal } });
+  if (import.meta.env.DEV && location.hash === '#test') Object.assign(window, { __ms: { stage, sound, lobby, play, LocalSession, get game() { return game; }, modal } });
 }
 void main();

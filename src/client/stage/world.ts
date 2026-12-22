@@ -91,6 +91,8 @@ export class World {
     for (const c of this.candles) c.intensity = this.rest.candle * (1 - dim * 0.75);
     this.scene.environmentIntensity = 0.95 * (1 - dim * 0.72);
   }
+  /** 보드까지의 거리가 14를 넘으면 그만큼 안개를 걷는다 */
+  haze(far: number) { (this.scene.fog as T.FogExp2).density = 0.03 * Math.min(1, 14 / far); }
   /** 촛불의 일렁임. 타이틀에서만 부른다. */
   flicker(t: number) {
     this.candles.forEach((c, i) => { c.intensity = this.rest.candle * (0.9 + 0.1 * Math.sin(t * 7 + i * 2) * Math.sin(t * 3.1 + i)); });
